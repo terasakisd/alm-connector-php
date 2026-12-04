@@ -88,6 +88,9 @@ eq(alm_resolve_lp('https://rank-guide.com/shinsa5/index.php')['key'] ?? null, '/
 eq(alm_resolve_lp('https://rank-guide.com/shinsa5/')['key'] ?? null, '/shinsa5', '末尾スラッシュ');
 eq(alm_resolve_lp('https://rank-guide.com/shinsa5')['key'] ?? null, '/shinsa5', 'ディレクトリ名のみ');
 eq(alm_resolve_lp('https://rank-guide.com/shinsa5/search-result.php?q=1')['key'] ?? null, '/shinsa5', '診断結果ページも同じLP');
+eq(alm_resolve_lp('https://rank-guide.com/wf/s1_01/index.php')['key'] ?? null, '/wf/s1_01', '2階層ディレクトリの LP（/wf/s1_01/）');
+eq(alm_resolve_lp('https://rank-guide.com/wf/s1_01/search-result.php')['key'] ?? null, '/wf/s1_01', '2階層の診断結果ページも同じ LP');
+ok(alm_post_id('/wf/s1_01') !== alm_post_id('/shinsa5'), '2階層の LP は別の post_id');
 eq(alm_resolve_lp('https://rank-guide.com/nope/index.php'), null, '存在しないLP → null');
 eq(alm_resolve_lp('https://rank-guide.com/alm/lib.php'), null, 'コネクタ自身のファイルはLPとして扱わない');
 eq(alm_resolve_lp('https://rank-guide.com/shinsa5/../alm/api.php'), null, 'パストラバーサルで alm/ に到達できない');
