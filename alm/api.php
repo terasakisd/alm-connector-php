@@ -300,6 +300,25 @@ switch ($method . ' ' . $route) {
         alm_json(['post_id' => $postId, 'removed' => $removed, 'remaining' => count($lpState['campaigns'])]);
     }
 
+    case 'POST preview-url': {
+        // 順位案を保存せずに見るための署名付き URL を発行する（index と、あれば診断結果ページ）
+        $order  = (array) (alm_param($body, 'order')  ?? []);
+        $hidden = (array) (alm_param($body, 'hidden') ?? []);
+        $off    = (array) (alm_param($body, 'off')    ?? []);
+        $qs = alm_preview_query($order, $hidden, $off);
+        if ($qs === '') alm_error('alm_no_token', 'コネクタのトークンが未設定です', 500);
+        $base = (string) alm_param($body, 'url');
+        $base = preg_replace('/[?#].*$/', '', $base);
+        if (substr($base, -1) === '/' || !preg_match('/\.php$/i', $base)) $base = rtrim($base, '/') . '/index.php';
+        $dir = preg_replace('#/[^/]*$#', '', $base);
+        $urls = ['index' => $base . '?' . $qs];
+        $lpDir = dirname($lp['file']);
+        foreach (['search-result.php'] as $extra) {
+            if (is_file($lpDir . '/' . $extra)) $urls['result'] = $dir . '/' . $extra . '?' . $qs;
+        }
+        alm_json(['urls' => $urls, 'expires_in' => ALM_PREVIEW_TTL]);
+    }
+
     case 'GET scan-links': {
         $links = [];
         if (preg_match_all('/<a\b([^>]*)>(.*?)<\/a>/is', $html, $m, PREG_SET_ORDER)) {

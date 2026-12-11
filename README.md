@@ -92,8 +92,11 @@ curl -X POST "http://localhost:8099/alm/api.php?rest_route=/alm/v1/ranking" \
 | `campaign/delete` | POST | 案件の削除 |
 | `scan-links` | GET | 記事内広告リンクの一覧 |
 
+- `POST /preview-url`（PHP 版のみ）: `{url, order, hidden, off}` → `{urls: {index, result?}, expires_in}`。保存せずに順位案を見る署名付き URL
+
 ## 変更履歴
 
+- **1.6.0** 保存せずに順位案を見る「プレビュー」に対応。ツールが `POST /preview-url` で署名付き URL（`?alm_preview=…&alm_sig=…`、2時間有効）を受け取り、その URL で開いた LP だけに順位案（並び・記事から外す・リンク停止）を重ねて表示する。状態ファイルには書かない。プレビュー表示には下部に帯が付き、`X-Robots-Tag: noindex` を返す
 - **1.5.0** 「迷ったらココ！」を会社ごとに複数並べて書いた LP で、順位未設定のとき（または1位の会社の枠が無いとき）は HTML 上で最初の枠だけを表示するように。以前は全部の枠がそのまま並んで出ていた。`render.php` は設定の無い LP でも通るようになったが、枠が1つ以下の LP の出力は変わらない
 - **1.4.0** 診断結果ページの表示順が JS（`search-filters.json` の `rank`）で決まるLPに対応。配信時に `rank` を保存順へ置き換えるスクリプトを差し込む
 - **1.3.0** 順位管理ツールの「ブラウザ直接」接続（ツールのサーバではなく操作している人のブラウザから API を叩く方式）に対応。`api.php` が CORS ヘッダを返し、プリフライト（OPTIONS）に 204 で応答する。Cloudflare 等がツールの配置先（Vercel）からのアクセスを弾くサイト向け

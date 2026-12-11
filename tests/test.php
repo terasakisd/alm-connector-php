@@ -383,6 +383,30 @@ eq($js['post_id'] ?? null, $postId, 'post_id は安定');
 [$st, , $js] = api('GET', 'ranking', ['url' => "{$BASE}/shinsa5/search-result.php"]);
 eq(array_column($js['items'] ?? [], 'key'), ['lake', 'promise'], '診断結果ページは同じ設定を共有');
 
+// プレビュー（保存せずに順位案を見る）: 保存済みは lake,promise（mobit 除外）のまま
+[$st, , $js] = api('POST', 'preview-url', [], ['url' => $LPURL, 'order' => ['mobit', 'promise', 'lake'], 'hidden' => [], 'off' => ['promise']]);
+eq($st, 200, 'POST preview-url → 200');
+ok(isset($js['urls']['index']) && strpos($js['urls']['index'], "{$BASE}/shinsa5/index.php?alm_preview=") === 0, 'index のプレビューURL');
+ok(isset($js['urls']['result']) && strpos($js['urls']['result'], "{$BASE}/shinsa5/search-result.php?alm_preview=") === 0, '診断結果ページのプレビューURLも返る');
+$pv = page(substr($js['urls']['index'], strlen($BASE)));
+eq(box_ids($pv), ['mobit', 'promise', 'lake'], 'プレビュー: 順位案の並びで表示（保存済みとは別）');
+eq(preg_match_all('/<td>/', thead_of($pv)), 3, 'プレビュー: 列型テーブルは3列のまま');
+eq(ids(thead_of($pv), '/(alm:off|best3Table__table-name">[^<]+)/'), ['best3Table__table-name">SMBCモビット', 'alm:off', 'best3Table__table-name">レイク'], 'プレビュー: 列型テーブルも順位案（2列目の promise はリンク停止）');
+eq(ids($pv, '/<div class="best3__first" id="pick-([^"]+)"/'), ['mobit'], 'プレビュー: ピックアップも順位案の1位');
+eq(preg_match_all('/<a\b[^>]*promise\.html/', $pv), 0, 'プレビュー: off のブランドはリンク停止');
+ok(strpos($pv, 'data-alm-preview="1"') !== false, 'プレビュー: 帯が入る');
+[$st, , $js2] = api('GET', 'ranking', ['url' => $LPURL]);
+eq(array_column($js2['items'] ?? [], 'key'), ['lake', 'promise', 'mobit'], 'プレビューしても保存済みは変わらない');
+eq(box_ids(page('/shinsa5/index.php')), ['lake', 'promise'], 'プレビューしても通常表示は保存済みのまま');
+ok(strpos(page('/shinsa5/index.php'), 'data-alm-preview') === false, '通常表示に帯は出ない');
+$tampered = preg_replace('/alm_sig=([0-9a-f]{8})/', 'alm_sig=00000000', substr($js['urls']['index'], strlen($BASE)));
+eq(box_ids(page($tampered)), ['lake', 'promise'], '署名が違うプレビューは無視（保存済み表示）');
+$pvr = page(substr($js['urls']['result'], strlen($BASE)));
+eq(box_ids($pvr), ['promise', 'lake'], 'プレビュー: 診断結果ページ（mobit 無し）は順位案の順');
+ok(strpos($pvr, 'var o=["mobit","promise","lake"]') !== false, 'プレビュー: 診断結果の rank 置き換えも順位案');
+$expiredQs = alm_preview_query(['mobit'], [], [], time() - 10);
+eq(box_ids(page('/shinsa5/index.php?' . $expiredQs)), ['lake', 'promise'], '期限切れのプレビューは無視');
+
 $p = page('/shinsa5/index.php');
 eq(box_ids($p), ['lake', 'promise'], '配信: 商標コンテンツが並べ替わり mobit は非表示');
 eq(brands_in(thead_of($p)), ['lake', 'promise'], '配信: 列型テーブル');

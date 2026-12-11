@@ -13,7 +13,7 @@
  *   - ブランド: ユニット内の /ad(〜)/○○.html のファイル名（WP版の /lp/ と同じ考え方）
  */
 
-const ALM_PHP_VERSION = '1.5.0';
+const ALM_PHP_VERSION = '1.6.0';
 
 /** ブランド検出用（/ad/promise.html, /ad-column67/promise.html などに対応） */
 const ALM_BRAND_RE = '#/(?:ad|ad-[a-z0-9_\-]+)/([a-z0-9_\-]+)\.html#i';
@@ -716,6 +716,75 @@ function alm_apply_disabled(string $content, array $campaigns): string {
         }
     }
     return $content;
+}
+
+/* ---------- プレビュー（保存せずに順位案を見る） ---------- */
+
+/**
+ * プレビューは「順位案を署名付きで URL に載せて LP を開く」方式。状態ファイルには何も書かない。
+ *   ?alm_preview=<base64url(JSON)>&alm_sig=<HMAC-SHA256(payload, token)>
+ * JSON: {"o":[order…],"h":[hidden…],"x":[リンク停止するブランド…],"e":有効期限(unix)}
+ * 署名はコネクタの共有トークンで作るので、ツール（トークンを知っている側）だけが発行できる。
+ */
+const ALM_PREVIEW_TTL = 7200; // 発行から2時間有効
+
+function alm_b64url_encode(string $s): string { return rtrim(strtr(base64_encode($s), '+/', '-_'), '='); }
+function alm_b64url_decode(string $s): string { return (string) base64_decode(strtr($s, '-_', '+/') . str_repeat('=', (4 - strlen($s) % 4) % 4)); }
+
+/** 順位案からプレビュー用のクエリ文字列（alm_preview=…&alm_sig=…）を作る */
+function alm_preview_query(array $order, array $hidden, array $off, ?int $expires = null): string {
+    $token = (string) (alm_config()['token'] ?? '');
+    if ($token === '') return '';
+    $norm = function (array $xs): array {
+        $out = [];
+        foreach ($xs as $x) { $x = strtolower(trim((string) $x)); if ($x !== '' && !in_array($x, $out, true)) $out[] = $x; }
+        return $out;
+    };
+    $payload = alm_b64url_encode(json_encode([
+        'o' => $norm($order), 'h' => $norm($hidden), 'x' => $norm($off),
+        'e' => $expires ?? (time() + ALM_PREVIEW_TTL),
+    ], JSON_UNESCAPED_SLASHES));
+    $sig = hash_hmac('sha256', $payload, $token);
+    return 'alm_preview=' . rawurlencode($payload) . '&alm_sig=' . $sig;
+}
+
+/** リクエストのプレビュー指定を検証して返す。無い・不正・期限切れなら null */
+function alm_preview_from_request(array $get): ?array {
+    $payload = (string) ($get['alm_preview'] ?? '');
+    $sig     = (string) ($get['alm_sig'] ?? '');
+    if ($payload === '' || $sig === '') return null;
+    $token = (string) (alm_config()['token'] ?? '');
+    if ($token === '') return null;
+    if (!hash_equals(hash_hmac('sha256', $payload, $token), $sig)) return null;
+    $data = json_decode(alm_b64url_decode($payload), true);
+    if (!is_array($data)) return null;
+    if ((int) ($data['e'] ?? 0) < time()) return null;
+    return [
+        'order'  => array_values(array_map('strval', (array) ($data['o'] ?? []))),
+        'hidden' => array_values(array_map('strval', (array) ($data['h'] ?? []))),
+        'off'    => array_values(array_map('strval', (array) ($data['x'] ?? []))),
+    ];
+}
+
+/** 保存済み状態にプレビューの順位案を重ねた状態を返す（状態ファイルは変更しない） */
+function alm_preview_state(array $lpState, array $preview, string $html): array {
+    $lpState['order']  = $preview['order'];
+    $lpState['hidden'] = $preview['hidden'];
+    $brands = alm_detect_brands($html);
+    $lpState = alm_ensure_campaigns($lpState, $brands);
+    $off = array_map('strtolower', $preview['off']);
+    foreach ($lpState['campaigns'] as &$c) {
+        $c['disabled'] = in_array(strtolower((string) ($c['brand'] ?? '')), $off, true);
+    }
+    unset($c);
+    return $lpState;
+}
+
+/** プレビュー表示であることが分かる小さな帯を </body> の前に入れる */
+function alm_preview_banner(string $content): string {
+    $banner = '<div data-alm-preview="1" style="position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:#1f2937;color:#fff;font:600 13px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;text-align:center;padding:8px 12px;opacity:.92;pointer-events:none">プレビュー（未保存の順位案を表示中。この URL は公開ページではありません）</div>';
+    $pos = strripos($content, '</body>');
+    return $pos === false ? $content . $banner : substr($content, 0, $pos) . $banner . substr($content, $pos);
 }
 
 /* ---------- 状態→配信反映（render.php から使う） ---------- */
